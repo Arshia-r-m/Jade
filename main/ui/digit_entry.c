@@ -1,8 +1,15 @@
 #ifndef AMALGAMATED_BUILD
+#ifdef JADE_OTP_ONLY
+#include "pin.h"
+#include <assert.h>
+#include <stddef.h>
+#define JADE_ASSERT assert
+#else
 #include "../button_events.h"
 #include "../jade_assert.h"
 #include "../random.h"
 #include "../ui.h"
+#endif
 
 #define CHAR_BACKSPACE '|'
 #define CHAR_ENTER '~'
@@ -13,6 +20,7 @@ enum {
     NUM_ENTRY_DIGITS = NUM_ENTRY_CHARS - 2,
 };
 
+#ifndef JADE_OTP_ONLY
 static inline bool entry_invert_navigation(void)
 {
 #if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAY) || defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3)                             \
@@ -23,6 +31,7 @@ static inline bool entry_invert_navigation(void)
     return false;
 #endif
 }
+#endif
 
 static uint8_t get_digit_entry_size(const digit_entry_t* digit_entry)
 {
@@ -147,7 +156,16 @@ static void update_digit_node(digit_entry_t* digit_entry, uint8_t i)
 {
     JADE_ASSERT(digit_entry && i < get_digit_entry_size(digit_entry));
 
+    const enum digit_entry_status status = digit_entry->digit_status[i];
     char strdigit[] = { '\0', '\0' };
+    if (status == SELECTED) {
+        strdigit[0] = ENTRY_CHARS[digit_entry->current_selected_value];
+    } else if (status == SET) {
+        strdigit[0] = digit_entry->digits_shown ? ENTRY_CHARS[digit_entry->digit[i]] : '*';
+    }
+#ifdef JADE_OTP_ONLY
+    digit_entry->cells[i] = strdigit[0];
+#else
     switch (digit_entry->digit_status[i]) {
     case EMPTY:
         gui_set_color(digit_entry->digit_nodes[i].fill_node, TFT_BLACK);
@@ -160,24 +178,27 @@ static void update_digit_node(digit_entry_t* digit_entry, uint8_t i)
         gui_set_borders(digit_entry->digit_nodes[i].fill_node, gui_get_highlight_color(), 2, GUI_BORDER_ALL);
         gui_update_text(digit_entry->digit_nodes[i].up_arrow_node, "K");
         gui_update_text(digit_entry->digit_nodes[i].down_arrow_node, "L");
-        strdigit[0] = ENTRY_CHARS[digit_entry->current_selected_value];
         break;
     case SET:
         gui_set_color(digit_entry->digit_nodes[i].fill_node, TFT_BLACK);
         gui_set_borders(digit_entry->digit_nodes[i].fill_node, gui_get_highlight_color(), 2, GUI_BORDER_ALL);
         gui_update_text(digit_entry->digit_nodes[i].up_arrow_node, "");
         gui_update_text(digit_entry->digit_nodes[i].down_arrow_node, "");
-        strdigit[0] = digit_entry->digits_shown ? ENTRY_CHARS[digit_entry->digit[i]] : '*';
         break;
     }
     gui_update_text(digit_entry->digit_nodes[i].digit_node, strdigit);
     gui_repaint(digit_entry->digit_nodes[i].fill_node);
+#endif
 }
 
 void make_digit_entry_activity(digit_entry_t* digit_entry, const char* title, const char* message)
 {
     JADE_ASSERT(digit_entry && digit_entry->entry_type != DIGIT_ENTRY_INVALID);
 
+#ifdef JADE_OTP_ONLY
+    JADE_ASSERT(digit_entry->entry_type == DIGIT_ENTRY_PIN && !message);
+    reset_digit_entry(digit_entry, title);
+#else
     digit_entry->activity = gui_make_activity();
     gui_view_node_t* parent = add_title_bar(digit_entry->activity, title, NULL, 0, &digit_entry->title);
     gui_view_node_t* node;
@@ -196,7 +217,7 @@ void make_digit_entry_activity(digit_entry_t* digit_entry, const char* title, co
 
     const size_t toppad = CONFIG_DISPLAY_HEIGHT > 200 ? 20 : CONFIG_DISPLAY_HEIGHT > 160 ? 12 : 4;
     const uint8_t entry_size = get_digit_entry_size(digit_entry);
-    const size_t lrpad = (CONFIG_DISPLAY_WIDTH - (entry_size * 35)) / 2;
+    const size_t lrpad = (CONFIG_DISPLAY_WIDTH - (entry_size * DIGIT_ENTRY_CELL_WIDTH)) / 2;
     gui_view_node_t* hsplit;
     // TODO: Add splits for other entry widths once they get support
     if (entry_size == DIGIT_ENTRY_WORD_NUMBER_SIZE) {
@@ -242,6 +263,7 @@ void make_digit_entry_activity(digit_entry_t* digit_entry, const char* title, co
 
         update_digit_node(digit_entry, i);
     }
+#endif
 }
 
 static bool next_selected_digit(digit_entry_t* digit_entry)
@@ -302,10 +324,21 @@ static bool prev_selected_digit(digit_entry_t* digit_entry)
 // and false if number entry abandoned and digit_entry->digit is not to be used.
 bool run_digit_entry_loop(digit_entry_t* digit_entry)
 {
+#ifdef JADE_OTP_ONLY
+    JADE_ASSERT(digit_entry && digit_entry->title);
+#else
     JADE_ASSERT(digit_entry && digit_entry->activity);
+#endif
 
     int32_t ev_id;
     while (true) {
+#ifdef JADE_OTP_ONLY
+        draw_pin(digit_entry);
+        ev_id = pin_event();
+        if (ev_id == PIN_CANCEL) {
+            return false;
+        }
+#else
         // wait for a GUI event
         gui_activity_wait_event(digit_entry->activity, GUI_EVENT, ESP_EVENT_ANY_ID, NULL, &ev_id, NULL, 0);
         if (entry_invert_navigation()) {
@@ -316,6 +349,7 @@ bool run_digit_entry_loop(digit_entry_t* digit_entry)
                 ev_id = GUI_WHEEL_LEFT_EVENT;
             }
         }
+#endif
 
         switch (ev_id) {
         case GUI_WHEEL_LEFT_EVENT:
@@ -373,7 +407,11 @@ void reset_digit_entry(digit_entry_t* digit_entry, const char* title)
 
     // Update title if passed
     if (title) {
+#ifdef JADE_OTP_ONLY
+        digit_entry->title = title;
+#else
         gui_update_text(digit_entry->title, title);
+#endif
     }
 }
 

@@ -1,4 +1,5 @@
 #include "display.h"
+#include "pin.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -7,7 +8,8 @@
 static sealed_t record;
 static vault_t vault;
 static key_t_otp key;
-static bool configured, unlocked;
+static load_result_t state;
+static bool unlocked;
 static uint64_t last_input, clock_base, clock_set_ms;
 static const char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
@@ -57,6 +59,25 @@ static event_t wait_event(bool tick)
 }
 
 static int move(int i, int count, event_t event) { return (i + count + (event == NEXT ? 1 : -1)) % count; }
+
+uint8_t get_uniform_random_byte(uint8_t limit)
+{
+    uint8_t byte;
+    do {
+        random_bytes(&byte, 1);
+    } while (byte >= 256 - 256 % limit);
+    return byte % limit;
+}
+
+int pin_event(void)
+{
+    switch (wait_event(false)) {
+    case PREV: return GUI_WHEEL_LEFT_EVENT;
+    case NEXT: return GUI_WHEEL_RIGHT_EVENT;
+    case SELECT: return PIN_CLICK;
+    default: return PIN_CANCEL;
+    }
+}
 
 static int menu(const char* title, const char* const* items, int count, int i)
 {
@@ -160,29 +181,44 @@ static bool save(void)
         return false;
     }
     record = next;
-    configured = true;
+    state = LOADED;
     return true;
 }
 
-static bool new_password(void)
+static bool enter_pin(const char* title, char pin[DIGIT_ENTRY_SIZE + 1])
 {
-    char password[PASSWORD_CHARS + 1], repeat[PASSWORD_CHARS + 1];
+    digit_entry_t entry = { .entry_type = DIGIT_ENTRY_PIN, .initial_state = RANDOM, .digits_shown = false };
+    make_digit_entry_activity(&entry, title, NULL);
+    const bool complete = run_digit_entry_loop(&entry);
+    if (complete) {
+        // Keep leading zeroes, including when the PIN is 000000.
+        for (size_t i = 0; i < DIGIT_ENTRY_SIZE; ++i) {
+            pin[i] = '0' + entry.digit[i];
+        }
+        pin[DIGIT_ENTRY_SIZE] = 0;
+    }
+    wipe(&entry, sizeof(entry));
+    return complete;
+}
+
+static bool new_pin(void)
+{
+    char pin[DIGIT_ENTRY_SIZE + 1], repeat[DIGIT_ENTRY_SIZE + 1];
     bool ok = false;
-    if (enter("New password (8+)", alphabet, password, 8, PASSWORD_CHARS, true)
-        && enter("Repeat password", alphabet, repeat, 8, PASSWORD_CHARS, true)) {
-        if (strcmp(password, repeat)) {
+    if (enter_pin("Enter New PIN", pin) && enter_pin("Confirm PIN", repeat)) {
+        if (strcmp(pin, repeat)) {
             notice("No match");
         } else {
-            message("Password", "Saving...");
+            message("PIN", "Saving...");
             uint8_t salt[16];
             random_bytes(salt, sizeof(salt));
-            ok = derive(&key, password, salt) && save();
+            ok = derive(&key, pin, salt) && save();
             if (!ok) {
                 lock();
             }
         }
     }
-    wipe(password, sizeof(password));
+    wipe(pin, sizeof(pin));
     wipe(repeat, sizeof(repeat));
     return ok;
 }
@@ -190,14 +226,16 @@ static bool new_password(void)
 static bool login(void)
 {
     last_input = millis();
-    if (!configured) {
+    if (state == VAULT_EMPTY) {
         vault.timeout_minutes = 2;
-        return new_password();
+        return new_pin();
     }
     char password[PASSWORD_CHARS + 1];
     bool ok = false;
-    if (enter("Password", alphabet, password, 8, PASSWORD_CHARS, true)) {
-        message("Password", "Unlocking...");
+    const bool legacy = state == LEGACY;
+    if (legacy ? enter("Old password", alphabet, password, 8, PASSWORD_CHARS, true)
+               : enter_pin("Unlock Jade", password)) {
+        message("OTP", "Unlocking...");
         ok = derive(&key, password, record.salt) && unseal(&vault, &key, &record);
         if (!ok) {
             lock();
@@ -205,7 +243,7 @@ static bool login(void)
         }
     }
     wipe(password, sizeof(password));
-    return ok;
+    return ok && (!legacy || new_pin());
 }
 
 static void set_clock(void)
@@ -354,7 +392,7 @@ static void settings(void)
     while (unlocked) {
         char timeout[24];
         snprintf(timeout, sizeof(timeout), "Lock in %u min", vault.timeout_minutes);
-        const char* items[] = { "Set UTC clock", timeout, "Password", "Lock now" };
+        const char* items[] = { "Set UTC clock", timeout, "Change PIN", "Lock now" };
         index = menu("Settings", items, 4, index);
         if (index == 0) {
             set_clock();
@@ -367,7 +405,7 @@ static void settings(void)
                 save();
             }
         } else if (index == 2) {
-            if (new_password()) {
+            if (new_pin()) {
                 lock();
             }
         } else {
@@ -384,12 +422,11 @@ void app_main(void)
     setenv("TZ", "UTC0", 1);
     tzset();
     board_init();
-    const load_result_t state = load(&record);
+    state = load(&record);
     if (state == FAULT) {
         message("Storage error", "Cannot load vault");
         return;
     }
-    configured = state == LOADED;
     for (;;) {
         lock();
         if (!login()) {

@@ -15,7 +15,7 @@
 #endif
 
 typedef enum { NONE, PREV, NEXT, SELECT, HOLD, EXPIRED } event_t;
-typedef enum { EMPTY, LOADED, FAULT } load_result_t;
+typedef enum { VAULT_EMPTY, LEGACY, LOADED, FAULT } load_result_t;
 
 void board_init(void);
 void present(const uint16_t* pixels);

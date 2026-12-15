@@ -195,14 +195,26 @@ load_result_t load(sealed_t* record)
         return FAULT;
     }
     size_t size = sizeof(*record);
-    const esp_err_t err = nvs_get_blob(storage, "vault_v1", record, &size);
-    if (err == ESP_ERR_NVS_NOT_FOUND) {
-        return EMPTY;
+    esp_err_t err = nvs_get_blob(storage, "vault_pin", record, &size);
+    if (err != ESP_ERR_NVS_NOT_FOUND) {
+        return err == ESP_OK && size == sizeof(*record) ? LOADED : FAULT;
     }
-    return err == ESP_OK && size == sizeof(*record) ? LOADED : FAULT;
+    size = sizeof(*record);
+    err = nvs_get_blob(storage, "vault_v1", record, &size);
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+        return VAULT_EMPTY;
+    }
+    return err == ESP_OK && size == sizeof(*record) ? LEGACY : FAULT;
 }
 
 bool store(const sealed_t* record)
 {
-    return nvs_set_blob(storage, "vault_v1", record, sizeof(*record)) == ESP_OK && nvs_commit(storage) == ESP_OK;
+    // Commit the new encrypted record before retiring any password-based record.
+    if (nvs_set_blob(storage, "vault_pin", record, sizeof(*record)) != ESP_OK || nvs_commit(storage) != ESP_OK) {
+        return false;
+    }
+    if (nvs_erase_key(storage, "vault_v1") == ESP_OK) {
+        nvs_commit(storage);
+    }
+    return true;
 }

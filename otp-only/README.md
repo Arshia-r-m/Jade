@@ -9,7 +9,7 @@ network, debug RPC and PIN-server code. No wallet seed is needed.
 | TTGO T-Display (ESP32) | 4 MB | 240×135 SPI | GPIO 35 and 0 |
 | T-Display S3 (ESP32-S3) | 16 MB | 320×170 parallel | GPIO 14 and 0 |
 
-![Simulated screens: password, home, OTP and settings](preview.png)
+![Simulated screens: PIN, home, OTP and settings](preview.png)
 
 ## Build and test
 
@@ -35,12 +35,17 @@ idf.py -DIDF_TARGET=esp32 -p "$PORT" flash
 ## Controls
 
 - Tap either button to move, or hold one to scroll. Tap **both** to select.
+- On first boot, set and confirm a **six-digit PIN**. Jade's digit-entry
+  screen starts each digit randomly. Tap either button to change the value,
+  both to accept. Select the erase symbol between 9 and 0 to go back.
+  The sixth digit submits automatically.
+- Upgrading from a password build? At **Old password** enter your existing
+  password and hold both to submit, then set and confirm a PIN. The original
+  record stays in place until the new encrypted vault is committed.
 - In text entry, hold both to submit. `DEL` removes a character, `EXIT`
-  cancels. Masked fields reset the cursor to `A` after each character.
-- On first boot, create and repeat a password (8–32 uppercase letters or
-  digits). Subsequent boots prompt for that password.
+  cancels. Masked text fields reset the cursor to `A` after each character.
 - Hold both to go back, or to lock from the OTP / Settings menu.
-  Settings also has Lock now, password change and a 1/2/5 minute idle lock.
+  Settings also has Lock now, Change PIN and a 1/2/5 minute idle lock.
 
 ## Try it with public test data
 
@@ -48,7 +53,7 @@ idf.py -DIDF_TARGET=esp32 -p "$PORT" flash
    the RFC 4226 Base32 test key `GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ`.
 2. Confirm and open the account. Expect `755 224`. Tap both and select
    **Next code → Confirm**. Expect `287 082`.
-3. Power cycle, try an incorrect password, then unlock with the correct
+3. Power cycle, try an incorrect PIN, then unlock with the correct
    one. The account should still show `287 082`.
 4. For TOTP, set **Settings → Set UTC clock** after each power cycle.
    Enter a near-future UTC time as `YYYYMMDDhhmmss`, hold both, then tap
@@ -64,18 +69,21 @@ unpadded uppercase Base32 keys (16–64 characters, no spaces).
 This is a development build. Use test secrets. The vault is a single
 AES-256-GCM record in a dedicated NVS partition. Its key is derived with
 PBKDF2-HMAC-SHA256 (100,000 iterations, random 16-byte salt), with a new
-random 12-byte nonce per write. There is no password recovery or cloud
-backup. An ordinary development board has no protection here against
-firmware replacement, offline password guessing or flash rollback.
+random 12-byte nonce per write. The PIN is local; Jade's PIN server and
+its attempt limits are not used. Anyone with a copy of the flash can try
+the one million possible PINs offline. There is no PIN recovery or cloud backup.
 
 ## Host smoke test
 
 With Mbed TLS 3.6 headers and `libmbedcrypto` on your compiler's search path:
 
 ```sh
-cc -std=gnu11 -Imain tests/smoke.c main/app.c main/display.c main/vault.c \
-  ../main/fonts/DefaultFont.c ../main/fonts/DejaVuSans24.c -lmbedcrypto -o /tmp/otp-smoke
-/tmp/otp-smoke
+cc -std=gnu11 -DJADE_OTP_ONLY -Imain -I../main/ui tests/smoke.c main/app.c \
+  main/display.c main/vault.c ../main/ui/digit_entry.c ../main/fonts/DefaultFont.c \
+  ../main/fonts/DejaVuSans24.c ../main/fonts/Ubuntu16.c ../main/fonts/jade_symbols_16x16.c \
+  -lmbedcrypto -o build/otp-smoke
+build/otp-smoke
+TEST_LEGACY=1 build/otp-smoke
 ```
 
 The test uses simulated buttons, time and flash. `DUMP_FRAMES=1` writes
