@@ -1,25 +1,36 @@
 # OTP only — TTGO T-Display
 
-Standalone ESP-IDF project for the **original ESP32 TTGO/LilyGO T-Display**
-(4 MB flash, 240×135 ST7789, GPIO 35 and 0). It uses Jade's fonts and
-display layout. The build excludes wallet, signing, network, debug RPC and
-PIN-server code. No wallet seed is needed.
+Standalone ESP-IDF project for two LilyGO T-Display variants. It uses
+Jade's fonts and display layout. The build excludes wallet, signing,
+network, debug RPC and PIN-server code. No wallet seed is needed.
+
+| Board | Flash | ST7789 panel | Buttons |
+| --- | --- | --- | --- |
+| TTGO T-Display (ESP32) | 4 MB | 240×135 SPI | GPIO 35 and 0 |
+| T-Display S3 (ESP32-S3) | 16 MB | 320×170 parallel | GPIO 14 and 0 |
 
 ![Simulated screens: password, home, OTP and settings](preview.png)
 
 ## Build and test
 
-With the ESP-IDF v5.5.5 ESP32 tools installed and `export.sh` sourced:
+With ESP-IDF v5.5.5 installed for the chosen chip and `export.sh` sourced,
+run `cd otp-only`. Disconnect any Jade hardware, identify the T-Display
+serial port and set `PORT` to its path. Flashing replaces the bootloader,
+partition table and app. Use the commands for your specific display.
+
+**T-Display S3** (standard LCD, not AMOLED or Pro):
 
 ```sh
-cd otp-only
-idf.py build
+idf.py -B build-s3 -DIDF_TARGET=esp32s3 -DSDKCONFIG=sdkconfig.s3 build
+idf.py -B build-s3 -DIDF_TARGET=esp32s3 -DSDKCONFIG=sdkconfig.s3 -p "$PORT" flash
 ```
 
-Disconnect any Jade hardware. With only the **original T-Display** connected,
-identify its serial port and run `idf.py -p <T-DISPLAY-PORT> flash` from
-this directory. This replaces the bootloader, partition table and app.
-The T-Display S3 uses different hardware.
+**Original T-Display**:
+
+```sh
+idf.py -DIDF_TARGET=esp32 build
+idf.py -DIDF_TARGET=esp32 -p "$PORT" flash
+```
 
 ## Controls
 
@@ -68,4 +79,5 @@ cc -std=gnu11 -Imain tests/smoke.c main/app.c main/display.c main/vault.c \
 ```
 
 The test uses simulated buttons, time and flash. `DUMP_FRAMES=1` writes
-the selected 240×135 RGB565 big-endian frames to stdout.
+the selected 240×135 RGB565 big-endian frames to stdout. Compile the host
+test with `-DCONFIG_IDF_TARGET_ESP32S3=1` for the 320×170 S3 layout.

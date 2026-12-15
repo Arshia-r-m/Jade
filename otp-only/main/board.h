@@ -2,8 +2,17 @@
 
 #include "vault.h"
 
+#ifdef ESP_PLATFORM
+#include <sdkconfig.h>
+#endif
+
+#ifdef CONFIG_IDF_TARGET_ESP32S3
+#define WIDTH 320
+#define HEIGHT 170
+#else
 #define WIDTH 240
 #define HEIGHT 135
+#endif
 
 typedef enum { NONE, PREV, NEXT, SELECT, HOLD, EXPIRED } event_t;
 typedef enum { EMPTY, LOADED, FAULT } load_result_t;

@@ -4,8 +4,15 @@
 extern const unsigned char tft_DefaultFont[], tft_Dejavu24[];
 static uint16_t* pixels;
 
+// Keep the 240x135 content grid centered, extending the background and footer
+// to the edges of the larger S3 panel.
+#define LEFT ((WIDTH - 240) / 2)
+#define TOP ((HEIGHT - 135) / 2)
+
 void rect(int x, int y, int w, int h, uint16_t color)
 {
+    x += LEFT;
+    y += TOP;
     const uint16_t rgb = __builtin_bswap16(color);
     for (int j = y; j < y + h && j < HEIGHT; ++j) {
         for (int i = x; i < x + w && i < WIDTH; ++i) {
@@ -58,7 +65,7 @@ void begin(const char* title)
             abort();
         }
     }
-    rect(0, 0, WIDTH, HEIGHT, INK);
+    rect(-LEFT, -TOP, WIDTH, HEIGHT, INK);
     rect(12, 12, 36, 2, MINT);
     rect(192, 12, 36, 2, MINT);
     text(120, 7, 1, MINT, title);
@@ -66,7 +73,7 @@ void begin(const char* title)
 
 void finish(const char* hint)
 {
-    rect(0, 112, WIDTH, 23, SLATE);
-    text(120, 118, 1, MUTED, hint);
+    rect(-LEFT, 112 + TOP, WIDTH, HEIGHT - 112 - 2 * TOP, SLATE);
+    text(120, 118 + TOP, 1, MUTED, hint);
     present(pixels);
 }
