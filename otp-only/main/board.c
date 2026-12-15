@@ -21,6 +21,34 @@ static nvs_handle_t storage;
 #define RESET_PIN GPIO_NUM_5
 #define GAP_X 0
 #define GAP_Y 35
+
+// LilyGO's second ST7789V panel revision requires the module-specific
+// power and gamma settings used by the T-Display-S3 factory example.
+static void init_s3_panel(esp_lcd_panel_io_handle_t io)
+{
+    static const struct {
+        uint8_t cmd, len, data[14];
+    } commands[] = {
+        { 0x3a, 1, { 0x05 } },
+        { 0xb2, 5, { 0x0b, 0x0b, 0x00, 0x33, 0x33 } },
+        { 0xb7, 1, { 0x75 } },
+        { 0xbb, 1, { 0x28 } },
+        { 0xc0, 1, { 0x2c } },
+        { 0xc2, 1, { 0x01 } },
+        { 0xc3, 1, { 0x1f } },
+        { 0xc6, 1, { 0x13 } },
+        { 0xd0, 1, { 0xa7 } },
+        { 0xd0, 2, { 0xa4, 0xa1 } },
+        { 0xd6, 1, { 0xa1 } },
+        { 0xe0, 14, { 0xf0, 0x05, 0x0a, 0x06, 0x06, 0x03, 0x2b, 0x32, 0x43, 0x36, 0x11, 0x10, 0x2b, 0x32 } },
+        { 0xe1, 14, { 0xf0, 0x08, 0x0c, 0x0b, 0x09, 0x24, 0x2b, 0x22, 0x43, 0x38, 0x15, 0x16, 0x2f, 0x37 } },
+    };
+    ESP_ERROR_CHECK(esp_lcd_panel_io_tx_param(io, 0x11, NULL, 0));
+    pause_ms(120);
+    for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); ++i) {
+        ESP_ERROR_CHECK(esp_lcd_panel_io_tx_param(io, commands[i].cmd, commands[i].data, commands[i].len));
+    }
+}
 #else
 #define BUTTON_PREV GPIO_NUM_35
 #define BACKLIGHT GPIO_NUM_4
@@ -41,27 +69,28 @@ void board_init(void)
     const gpio_config_t input = { .pin_bit_mask = (1ULL << BUTTON_PREV) | 1, .mode = GPIO_MODE_INPUT };
     ESP_ERROR_CHECK(gpio_config(&input));
     ESP_ERROR_CHECK(gpio_pullup_en(GPIO_NUM_0));
-    ESP_ERROR_CHECK(gpio_set_direction(BACKLIGHT, GPIO_MODE_OUTPUT));
+    const gpio_config_t backlight = { .pin_bit_mask = 1ULL << BACKLIGHT, .mode = GPIO_MODE_OUTPUT };
+    ESP_ERROR_CHECK(gpio_config(&backlight));
     ESP_ERROR_CHECK(gpio_set_level(BACKLIGHT, 0));
     esp_lcd_panel_io_handle_t io;
 #ifdef CONFIG_IDF_TARGET_ESP32S3
     // LilyGO T-Display S3: parallel ST7789, panel supply and active-low RD.
     ESP_ERROR_CHECK(gpio_pullup_en(BUTTON_PREV));
-    ESP_ERROR_CHECK(gpio_set_direction(GPIO_NUM_15, GPIO_MODE_OUTPUT));
+    const gpio_config_t supply = { .pin_bit_mask = (1ULL << 15) | (1ULL << 9), .mode = GPIO_MODE_OUTPUT };
+    ESP_ERROR_CHECK(gpio_config(&supply));
     ESP_ERROR_CHECK(gpio_set_level(GPIO_NUM_15, 1));
-    ESP_ERROR_CHECK(gpio_set_direction(GPIO_NUM_9, GPIO_MODE_OUTPUT));
     ESP_ERROR_CHECK(gpio_set_level(GPIO_NUM_9, 1));
+    pause_ms(120);
     esp_lcd_i80_bus_handle_t bus;
     const esp_lcd_i80_bus_config_t config = { .clk_src = LCD_CLK_SRC_DEFAULT,
         .dc_gpio_num = 7,
         .wr_gpio_num = 8,
         .data_gpio_nums = { 39, 40, 41, 42, 45, 46, 47, 48 },
         .bus_width = 8,
-        .max_transfer_bytes = WIDTH * HEIGHT * 2,
-        .dma_burst_size = 4 };
+        .max_transfer_bytes = WIDTH * HEIGHT * 2 };
     ESP_ERROR_CHECK(esp_lcd_new_i80_bus(&config, &bus));
     const esp_lcd_panel_io_i80_config_t parallel = { .cs_gpio_num = 6,
-        .pclk_hz = 8000000,
+        .pclk_hz = 16000000,
         .trans_queue_depth = 1,
         .dc_levels = { .dc_data_level = 1 },
         .lcd_cmd_bits = 8,
@@ -97,12 +126,15 @@ void board_init(void)
     ESP_ERROR_CHECK(esp_lcd_panel_invert_color(panel, true));
     ESP_ERROR_CHECK(esp_lcd_panel_set_gap(panel, GAP_X, GAP_Y));
     ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel, true));
+#ifdef CONFIG_IDF_TARGET_ESP32S3
+    init_s3_panel(io);
+#endif
 }
 
 void present(const uint16_t* pixels)
 {
     ESP_ERROR_CHECK(esp_lcd_panel_draw_bitmap(panel, 0, 0, WIDTH, HEIGHT, pixels));
-    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    ESP_ERROR_CHECK(ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000)) ? ESP_OK : ESP_ERR_TIMEOUT);
     ESP_ERROR_CHECK(gpio_set_level(BACKLIGHT, 1));
 }
 
