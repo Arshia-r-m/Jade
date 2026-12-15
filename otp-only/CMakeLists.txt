@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+set(IDF_TARGET esp32)
+set(COMPONENTS main)
+set(SDKCONFIG_DEFAULTS "ttgo.defaults")
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+project(otp_only)
